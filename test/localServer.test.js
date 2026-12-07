@@ -11,6 +11,8 @@ test("serves bundled static assets, SPA fallback, rejects traversal, and proxies
   fs.writeFileSync(path.join(tmp, "index.html"), "<!doctype html><h1>FunGame Steam</h1>");
   fs.mkdirSync(path.join(tmp, "assets"));
   fs.writeFileSync(path.join(tmp, "assets", "app.js"), "console.log('ok');");
+  fs.mkdirSync(path.join(tmp, "wasm"));
+  fs.writeFileSync(path.join(tmp, "wasm", "fungame_core.wasm"), Buffer.from([0x00, 0x61, 0x73, 0x6d]));
 
   const mockApi = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
@@ -32,6 +34,10 @@ test("serves bundled static assets, SPA fallback, rejects traversal, and proxies
     const jsRes = await fetch(`${bundle.origin}/assets/app.js`);
     assert.equal(jsRes.status, 200);
     assert.match(jsRes.headers.get("content-type") || "", /javascript/);
+
+    const wasmRes = await fetch(`${bundle.origin}/wasm/fungame_core.wasm`);
+    assert.equal(wasmRes.status, 200);
+    assert.equal(wasmRes.headers.get("content-type"), "application/wasm");
 
     // SPA route falls back to index.html.
     const spaRes = await fetch(`${bundle.origin}/activity-detail?activity_id=123`);
