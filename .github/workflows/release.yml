@@ -101,11 +101,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${GITHUB_REF_NAME}"
+          REPO="${GITHUB_REPOSITORY}"
           (cd release-assets && sha256sum * > SHA256SUMS.txt)
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --repo "$REPO" --clobber
           else
             gh release create "$TAG" release-assets/* \
+              --repo "$REPO" \
               --title "$TAG" \
               --notes "FunGame Steam Electron packages (${TAG}) for Windows (zip) / macOS / Linux. Bundles full offline 20-level Steam Showcase + Rust/Wasm core."
           fi
