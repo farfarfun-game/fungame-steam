@@ -62,6 +62,12 @@ jobs:
               -o web-dist/wasm/fungame_core.wasm
           fi
       - name: Build Electron package (${{ matrix.platform }})
+        env:
+          CSC_LINK: ${{ secrets.STEAM_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.STEAM_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: ${{ matrix.cmd }}
       - name: Archive package (${{ matrix.platform }})
         shell: bash
