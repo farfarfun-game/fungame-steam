@@ -28,7 +28,7 @@ jobs:
             platform: win-x64
             archive_ext: zip
             cmd: npx electron-builder --config electron-builder.config.cjs --win dir --x64 --publish never
-          - os: macos-latest
+          - os: macos-14
             platform: mac
             archive_ext: tar.gz
             cmd: npx electron-builder --config electron-builder.config.cjs --mac dir --publish never
