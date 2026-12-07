@@ -1,0 +1,22 @@
+{
+  "name": "fungame",
+  "version": "0.1.0",
+  "private": true,
+  "homepage": "https://github.com/farfarfun-game/fungame-steam",
+  "author": { "name": "farfarfun", "email": "noreply@farfarfun.com" },
+  "description": "FunGame 桌面端封装壳(Electron,macOS/Linux):加载可配置的服务地址",
+  "type": "module",
+  "main": "src/main.js",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "bundle:web": "node scripts/bundle-web.mjs",
+    "dist": "electron-builder --config electron-builder.config.cjs",
+    "dist:steam-win": "node scripts/bundle-web.mjs && electron-builder --config electron-builder.config.cjs --win dir --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  }
+}
