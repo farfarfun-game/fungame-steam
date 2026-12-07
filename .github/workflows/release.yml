@@ -25,13 +25,13 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            platform: win
+            platform: win-x64
             cmd: npx electron-builder --config electron-builder.config.cjs --win dir --x64 --publish never
           - os: macos-latest
             platform: mac
             cmd: npx electron-builder --config electron-builder.config.cjs --mac dir --publish never
           - os: ubuntu-latest
-            platform: linux
+            platform: linux-x64
             cmd: npx electron-builder --config electron-builder.config.cjs --linux dir --publish never
     runs-on: ${{ matrix.os }}
     steps:
@@ -41,9 +41,10 @@ jobs:
           node-version: "22"
       - name: Install dependencies
         run: npm install --no-audit --no-fund
-      - name: Download @farfarfun/fungame-web (includes Wasm + Steam offline experience bundle)
+      - name: Prepare web-dist + Rust/Wasm core
         env:
           FUNNPM_TOKEN: ${{ secrets.FUNNPM_TOKEN }}
+        shell: bash
         run: |
           if [ -n "$FUNNPM_TOKEN" ]; then
             echo "//farfarfun-cn-hangzhou.devops.aliyuncs.com/packages/api/protocol/npm/funnpm/:_authToken=${FUNNPM_TOKEN}" > .npmrc
@@ -52,20 +53,41 @@ jobs:
             mkdir -p web-dist
             tar -xzf farfarfun-fungame-web-*.tgz --strip-components=2 -C web-dist package/dist
           else
-            echo "::warning::FUNNPM_TOKEN not set; skipping private web-dist bundle download"
             mkdir -p web-dist
-            echo "<!doctype html><h1>FunGame Steam Placeholder</h1>" > web-dist/index.html
+            echo "<!doctype html><html><body><h1>FunGame Steam Shell</h1></body></html>" > web-dist/index.html
           fi
           if [ ! -f web-dist/wasm/fungame_core.wasm ]; then
             mkdir -p web-dist/wasm
             curl -fsSL https://github.com/farfarfun-game/fungame-core-releases/releases/latest/download/fungame_core.wasm \
               -o web-dist/wasm/fungame_core.wasm
           fi
-        shell: bash
       - name: Build Electron package (${{ matrix.platform }})
         run: ${{ matrix.cmd }}
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+      - name: Archive package (${{ matrix.platform }})
+        shell: bash
+        run: |
+          mkdir -p release-zips
+          tar -czf "release-zips/fungame-steam-${{ matrix.platform }}-${GITHUB_REF_NAME}.tar.gz" -C dist .
+      - uses: actions/upload-artifact@v4
         with:
-          name: fungame-steam-${{ matrix.platform }}
-          path: dist/
+          name: steam-${{ matrix.platform }}
+          path: release-zips/
+
+  release:
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: steam-*
+          path: release-assets
+          merge-multiple: true
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          gh release create "${GITHUB_REF_NAME}" release-assets/* \
+            --title "${GITHUB_REF_NAME}" \
+            --notes "FunGame Steam Electron packages (${GITHUB_REF_NAME}) for Windows / macOS / Linux."
