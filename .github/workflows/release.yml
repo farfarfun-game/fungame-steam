@@ -56,6 +56,11 @@ jobs:
             mkdir -p web-dist
             echo "<!doctype html><h1>FunGame Steam Placeholder</h1>" > web-dist/index.html
           fi
+          if [ ! -f web-dist/wasm/fungame_core.wasm ]; then
+            mkdir -p web-dist/wasm
+            curl -fsSL https://github.com/farfarfun-game/fungame-core-releases/releases/latest/download/fungame_core.wasm \
+              -o web-dist/wasm/fungame_core.wasm
+          fi
         shell: bash
       - name: Build Electron package (${{ matrix.platform }})
         run: ${{ matrix.cmd }}
