@@ -65,6 +65,15 @@ function proxyApiRequest(req, res, apiBaseUrl, pathWithQuery) {
   req.pipe(upstream);
 }
 
+function tryServeOfflineBundleFallback(distDir, pathname, res) {
+  if (pathname !== "/api/steam/offline-bundle") return false;
+  const offlineFile = path.join(distDir, "offline", "steam-experience.json");
+  if (!fs.existsSync(offlineFile)) return false;
+  res.writeHead(200, { "content-type": "application/json; charset=utf-8", "x-fungame-offline": "1" });
+  fs.createReadStream(offlineFile).pipe(res);
+  return true;
+}
+
 /**
  * Starts a loopback-only static + `/api` proxy server for locally bundled
  * `fungame-web/dist` assets (required for Steam distribution so game code ships
@@ -78,8 +87,19 @@ export async function startLocalBundleServer({ distDir, apiBaseUrl }) {
 
   const server = http.createServer((req, res) => {
     const parsed = new URL(req.url || "/", "http://127.0.0.1");
+    if (parsed.pathname === "/api/steam/offline-bundle" && !apiBaseUrl) {
+      if (tryServeOfflineBundleFallback(resolvedDist, parsed.pathname, res)) return;
+    }
     if (parsed.pathname === "/api" || parsed.pathname.startsWith("/api/")) {
+      if (!apiBaseUrl && tryServeOfflineBundleFallback(resolvedDist, parsed.pathname, res)) {
+        return;
+      }
       const strippedPath = parsed.pathname.slice(4) || "/";
+      if (parsed.pathname === "/api/steam/offline-bundle" && !apiBaseUrl) {
+        res.writeHead(404, { "content-type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ detail: "Offline bundle not found" }));
+        return;
+      }
       proxyApiRequest(req, res, apiBaseUrl, `${strippedPath}${parsed.search}`);
       return;
     }

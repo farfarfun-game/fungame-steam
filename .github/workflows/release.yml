@@ -1,44 +1,66 @@
-name: Release
+name: Release Steam Client
 
 on:
   push:
-    tags: ['v*']
+    tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  win:
-    runs-on: windows-latest
+  test:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - id: v
-        shell: bash
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-      - run: npm ci
+          node-version: "22"
       - run: npm test
-      - run: npx electron-builder --config electron-builder.config.cjs --win dir nsis --x64 -c.extraMetadata.version=${{ steps.v.outputs.version }} --publish never
 
-  dmg:
-    runs-on: macos-latest
+  package:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win
+            cmd: npx electron-builder --config electron-builder.config.cjs --win dir --x64 --publish never
+          - os: macos-latest
+            platform: mac
+            cmd: npx electron-builder --config electron-builder.config.cjs --mac dir --publish never
+          - os: ubuntu-latest
+            platform: linux
+            cmd: npx electron-builder --config electron-builder.config.cjs --linux dir --publish never
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - id: v
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-      - env:
-          CSC_LINK: ${{ secrets.MACOS_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.MACOS_CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Download @farfarfun/fungame-web (includes Wasm + Steam offline experience bundle)
+        env:
+          FUNNPM_TOKEN: ${{ secrets.FUNNPM_TOKEN }}
         run: |
-          npm ci
-          npm test
-          npx electron-builder --config electron-builder.config.cjs --mac dmg --arm64 --x64 \
-            -c.extraMetadata.version=${{ steps.v.outputs.version }} --publish never
+          if [ -n "$FUNNPM_TOKEN" ]; then
+            echo "//farfarfun-cn-hangzhou.devops.aliyuncs.com/packages/api/protocol/npm/funnpm/:_authToken=${FUNNPM_TOKEN}" > .npmrc
+            echo "@farfarfun:registry=https://farfarfun-cn-hangzhou.devops.aliyuncs.com/packages/api/protocol/npm/funnpm/" >> .npmrc
+            npm pack @farfarfun/fungame-web@latest
+            mkdir -p web-dist
+            tar -xzf farfarfun-fungame-web-*.tgz --strip-components=2 -C web-dist package/dist
+          else
+            echo "::warning::FUNNPM_TOKEN not set; skipping private web-dist bundle download"
+            mkdir -p web-dist
+            echo "<!doctype html><h1>FunGame Steam Placeholder</h1>" > web-dist/index.html
+          fi
+        shell: bash
+      - name: Build Electron package (${{ matrix.platform }})
+        run: ${{ matrix.cmd }}
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fungame-steam-${{ matrix.platform }}
+          path: dist/
