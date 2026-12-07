@@ -1,0 +1,10 @@
+"DepotBuild"
+{
+  "DepotID" "483"
+  "FileMapping"
+  {
+    "LocalPath" "linux-unpacked/*"
+    "DepotPath" "."
+    "recursive" "1"
+  }
+}

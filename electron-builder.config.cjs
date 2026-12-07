@@ -11,8 +11,17 @@ const hasBundledWeb = fs.existsSync(path.join(__dirname, "web-dist", "index.html
 module.exports = {
   appId: "com.farfarfun.fungame",
   productName: "FunGame",
-  files: ["src/**", "package.json", ...(hasBundledWeb ? ["web-dist/**"] : [])],
+  directories: {
+    buildResources: "build",
+  },
+  files: [
+    "src/**",
+    "build/icon.png",
+    "package.json",
+    ...(hasBundledWeb ? ["web-dist/**"] : []),
+  ],
   mac: {
+    icon: "build/icon.icns",
     category: "public.app-category.games",
     target: ["dmg"],
     ...(hasIdentity
@@ -20,12 +29,18 @@ module.exports = {
       : { identity: null }),
   },
   win: {
+    icon: "build/icon.ico",
     target: [
       { target: "dir", arch: ["x64"] },
       { target: "nsis", arch: ["x64"] },
     ],
   },
-  linux: { target: ["deb"], category: "Game", maintainer: "farfarfun <noreply@farfarfun.com>" },
+  linux: {
+    icon: "build/icon.png",
+    target: ["deb"],
+    category: "Game",
+    maintainer: "farfarfun <noreply@farfarfun.com>",
+  },
   afterPack: async (context) => {
     if (hasIdentity || context.electronPlatformName !== "darwin") return;
     const app = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);

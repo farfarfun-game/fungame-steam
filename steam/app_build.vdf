@@ -1,0 +1,18 @@
+"AppBuild"
+{
+  // Replace with your Steamworks AppID from partner.steamgames.com
+  "AppID" "480"
+  "Desc" "FunGame Steam release build"
+  "BuildOutput" "../steam-build-output"
+  "ContentRoot" "../dist"
+  "SetLive" "default"
+  "Preview" "0"
+
+  "Depots"
+  {
+    // Replace depot IDs with your Steamworks Windows / macOS / Linux depot IDs
+    "481" "depot_build_win.vdf"
+    "482" "depot_build_mac.vdf"
+    "483" "depot_build_linux.vdf"
+  }
+}

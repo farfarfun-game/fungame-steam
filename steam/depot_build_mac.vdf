@@ -1,0 +1,11 @@
+"DepotBuild"
+{
+  "DepotID" "482"
+  "FileMapping"
+  {
+    "LocalPath" "mac-arm64/*"
+    "DepotPath" "."
+    "recursive" "1"
+  }
+  "FileExclusion" "*.dSYM"
+}

@@ -26,12 +26,15 @@ jobs:
         include:
           - os: windows-latest
             platform: win-x64
+            archive_ext: zip
             cmd: npx electron-builder --config electron-builder.config.cjs --win dir --x64 --publish never
           - os: macos-latest
             platform: mac
+            archive_ext: tar.gz
             cmd: npx electron-builder --config electron-builder.config.cjs --mac dir --publish never
           - os: ubuntu-latest
             platform: linux-x64
+            archive_ext: tar.gz
             cmd: npx electron-builder --config electron-builder.config.cjs --linux dir --publish never
     runs-on: ${{ matrix.os }}
     steps:
@@ -41,19 +44,16 @@ jobs:
           node-version: "22"
       - name: Install dependencies
         run: npm install --no-audit --no-fund
-      - name: Prepare web-dist + Rust/Wasm core
-        env:
-          FUNNPM_TOKEN: ${{ secrets.FUNNPM_TOKEN }}
+      - name: Download compiled web-dist + Rust/Wasm core + 20-level Steam offline pack
         shell: bash
         run: |
-          if [ -n "$FUNNPM_TOKEN" ]; then
-            echo "//farfarfun-cn-hangzhou.devops.aliyuncs.com/packages/api/protocol/npm/funnpm/:_authToken=${FUNNPM_TOKEN}" > .npmrc
-            echo "@farfarfun:registry=https://farfarfun-cn-hangzhou.devops.aliyuncs.com/packages/api/protocol/npm/funnpm/" >> .npmrc
-            npm pack @farfarfun/fungame-web@latest
-            mkdir -p web-dist
-            tar -xzf farfarfun-fungame-web-*.tgz --strip-components=2 -C web-dist package/dist
+          mkdir -p web-dist
+          if curl -fsSL https://github.com/farfarfun-game/fungame-core-releases/releases/latest/download/fungame-web-dist.tar.gz \
+            -o web-dist.tar.gz; then
+            tar -xzf web-dist.tar.gz -C web-dist
+            rm -f web-dist.tar.gz
           else
-            mkdir -p web-dist
+            echo "::warning::fungame-web-dist.tar.gz unavailable; creating fallback placeholder"
             echo "<!doctype html><html><body><h1>FunGame Steam Shell</h1></body></html>" > web-dist/index.html
           fi
           if [ ! -f web-dist/wasm/fungame_core.wasm ]; then
@@ -61,6 +61,7 @@ jobs:
             curl -fsSL https://github.com/farfarfun-game/fungame-core-releases/releases/latest/download/fungame_core.wasm \
               -o web-dist/wasm/fungame_core.wasm
           fi
+          ls -lh web-dist/ web-dist/wasm/ web-dist/offline/ || true
       - name: Build Electron package (${{ matrix.platform }})
         env:
           CSC_LINK: ${{ secrets.STEAM_CSC_LINK }}
@@ -73,7 +74,13 @@ jobs:
         shell: bash
         run: |
           mkdir -p release-zips
-          tar -czf "release-zips/fungame-steam-${{ matrix.platform }}-${GITHUB_REF_NAME}.tar.gz" -C dist .
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${{ matrix.archive_ext }}" = "zip" ]; then
+            pwsh -NoProfile -Command "Compress-Archive -Path dist/* -DestinationPath 'release-zips/fungame-steam-${{ matrix.platform }}-${TAG}.zip' -Force"
+          else
+            tar -czf "release-zips/fungame-steam-${{ matrix.platform }}-${TAG}.tar.gz" -C dist .
+          fi
+          ls -lh release-zips/
       - uses: actions/upload-artifact@v4
         with:
           name: steam-${{ matrix.platform }}
@@ -93,7 +100,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          TAG="${GITHUB_REF_NAME}"
           (cd release-assets && sha256sum * > SHA256SUMS.txt)
-          gh release create "${GITHUB_REF_NAME}" release-assets/* \
-            --title "${GITHUB_REF_NAME}" \
-            --notes "FunGame Steam Electron packages (${GITHUB_REF_NAME}) for Windows / macOS / Linux."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "$TAG" \
+              --notes "FunGame Steam Electron packages (${TAG}) for Windows (zip) / macOS / Linux. Bundles full offline 20-level Steam Showcase + Rust/Wasm core."
+          fi

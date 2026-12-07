@@ -1,44 +1,47 @@
-# FunGame / desktop
+# FunGame · Steam 桌面客户端
 
-Electron 桌面壳(macOS / Linux)。壳本身只做一件事:**打开一个可配置的服务地址**。不含前端代码、不依赖 web 包或内部 npm 源,构建不需要任何内部凭据。
+Electron 桌面壳（Windows / macOS / Linux / Steam Deck），内置本地静态服务与 Rust/Wasm 确定性内核，开箱支持 **20 关纯离线畅玩（`steam_experience_v1`）**，并可无缝切换在线账号同步与 Steamworks 集成。
 
-## 配置服务地址
+## 运行模式
 
-编辑 `<userData>/config.json`(首次启动自动生成,默认 `https://fungame.farfarfun.com`):
-
-```json
-{ "server": "192.168.1.10:8808" }
-```
-
-- 格式为 `IP或主机名[:端口]`,可带 `http://` / `https://`,缺省按 `http`;改完重启生效。
-- 路径:macOS `~/Library/Application Support/FunGame/config.json`,Linux `~/.config/FunGame/config.json`(开发模式下目录名取 package 名)。
-- 连不上时窗口显示错误页,并给出配置文件路径和"重试"链接。
+- **离线优先（默认 Steam 上架模式）**：内置 `web-dist/` + `wasm/fungame_core.wasm` + `offline/steam-experience.json`，启动即进入零延迟 20 关本地畅玩界面（满足 Valve 审核「无网络亦可直接游玩」要求），界面右上角可随时切换在线账号同步。
+- **在线模式**：可通过命令行 `--online` 或环境变量 `FUNGAME_STEAM_START_MODE=online` 直接进入登录页；`/api/*` 自动反代至 `<userData>/config.json` 中配置的远端服务地址（默认 `https://fungame.farfarfun.com`）。
+- **快捷键与 Steam Deck**：支持 `F11` 全屏切换，检测到 `SteamDeck=1` 自动全屏运行（1280×800）。
 
 ## 开发与测试
 
 ```bash
-npm install        # 若 electron 二进制未下载:node node_modules/electron/install.js
-npm test           # 地址解析/校验、导航限制
-npm start
+npm install
+npm test
+npm run dist:steam-win
 ```
 
-## 安全基线
+## Steam 上架清单（Steamworks / SteamPipe）
 
-`contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`;主窗口只允许导航到配置的 origin;`window.open` 一律拒绝,`http/https/mailto` 外链交给系统浏览器;单实例。
+1. **Steamworks 应用与 Depot 配置**
+   - 在 [Steamworks Partner](https://partner.steamgames.com/) 申请正式 `AppID` 与 Windows / macOS / Linux 三个 `DepotID`。
+   - 将 `steam/app_build.vdf` 及 `steam/depot_build_{win,mac,linux}.vdf` 中的占位 `480 / 481 / 482 / 483` 替换为正式 ID。
+   - 在 Steamworks `Installation -> General Installation` 中设置各平台启动项：
+     - Windows: `FunGame.exe`
+     - macOS: `FunGame.app`
+     - Linux: `fungame`
+2. **SteamPipe 上传构建**
+   ```bash
+   # 将 GitHub Release 中的 win-x64 / mac / linux-x64 包解压到 dist/ 下对应目录后执行：
+   steamcmd +login <steam_builder_account> +run_app_build "$(pwd)/steam/app_build.vdf" +quit
+   ```
+3. **商店视觉素材（基于 `build/icon.png` 新版 FarFarFun 微笑 F + 手柄 Logo）**
+   - Header Capsule: `920×430`
+   - Small Capsule: `462×174`
+   - Main Capsule: `1232×706`
+   - Vertical Capsule: `748×896`
+   - Library Capsule (`600×900`) / Library Hero (`3840×1240`) / Library Logo (`1280×720`)
+4. **Steamworks 功能对齐**
+   - **Steam Cloud**：开启自动云存档，同步 Chromium `Local Storage` 目录（Windows `%APPDATA%/FunGame/Local Storage`，Linux `~/.config/FunGame/Local Storage`），即可跨设备同步离线 20 关进度。
+   - **DLC 与成就**：`src/steam.js` 与 `src/preload.cjs` 已桥接 `getAuthTicket`、`isDlcInstalled`、`openStoreDlc`、`activateAchievement`；上架前在 `apps/fungame-api` 配置活动与正式 DLC AppID 映射即可。
+   - **Valve 审核自查**：离线启动不报错、无外链第三方支付入口、支持窗口/全屏切换与键鼠流畅操作。
 
-## 打包与签名
+## 签名与公证
 
-```bash
-npm run dist           # 默认远程薄壳（macOS / Linux / Windows）
-npm run dist:steam-win # Steam 本地打包模式：将 clients/fungame-web/dist 打入 web-dist 并产出 Windows x64 SteamPipe 目录包
-```
-
-- **双运行模式**：
-  - 检测到内置 `web-dist/index.html` 时自动进入 **Steam 本地打包模式**，在 `127.0.0.1` 临时端口托管本地前端资源并将 `/api/*` 反代至 `config.json` 配置的 `fungame-api` 地址；
-  - 无 `web-dist/` 时保持远程 URL 薄壳模式。
-- **Steamworks 桥接**：`src/preload.cjs` 与 `src/steam.js` 在检测到 `steamworks.js` 且 Steam 客户端运行时暴露 `window.fungameSteam`（免登 Ticket、DLC 归属、Overlay 商店页跳转、成就）；非 Steam 环境自动静默降级。
-- **读不到签名身份时自动跳过签名,不报错**,CI 无密钥也能出未签名包。
-- 本地(无 `CSC_LINK`/`CSC_NAME`):macOS 产物由 afterPack 做 ad-hoc 签名(`codesign -s -`),不公证;Linux 无需签名。
-- CI 正式签名:在 GitHub Secrets 配 `CSC_LINK`(p12 的 base64)、`CSC_KEY_PASSWORD`;公证另配 `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`。
-- 证书/密钥(`*.p12 *.pem *.key` 等)已被 `.gitignore` 排除,绝不入库。
-- 待办见 `TODO-signing.md`。
+- CI 通过 GitHub Secrets 读取 `STEAM_CSC_LINK`、`STEAM_CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`。
+- 未配置签名密钥时自动跳过签名（macOS 走 ad-hoc 签名），便于测试包快速验证。
