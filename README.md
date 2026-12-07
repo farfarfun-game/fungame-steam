@@ -30,7 +30,7 @@ npm start
 
 ```bash
 npm run dist           # 默认远程薄壳（macOS / Linux / Windows）
-npm run dist:steam-win # Steam 本地打包模式：将 apps/fungame-web/dist 打入 web-dist 并产出 Windows x64 SteamPipe 目录包
+npm run dist:steam-win # Steam 本地打包模式：将 clients/fungame-web/dist 打入 web-dist 并产出 Windows x64 SteamPipe 目录包
 ```
 
 - **双运行模式**：
