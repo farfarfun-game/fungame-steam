@@ -10,7 +10,7 @@ const sourceDir = path.resolve(process.env.FUNGAME_WEB_DIST || defaultSource);
 const targetDir = path.join(desktopRoot, "web-dist");
 
 if (!fs.existsSync(path.join(sourceDir, "index.html"))) {
-  console.error(`Missing built web dist at ${sourceDir}. Run "pnpm --dir clients/fungame-web build" first.`);
+  console.error(`Missing built web dist at ${sourceDir}. Run "cd clients/fungame-web && ./node_modules/.bin/vite build" first.`);
   process.exit(1);
 }
 
@@ -32,11 +32,7 @@ const offlineDir = path.join(targetDir, "offline");
 if (!fs.existsSync(path.join(offlineDir, "steam-experience.json"))) {
   const exportScript = path.join(monorepoRoot, "apps/fungame-api/scripts/export_offline_bundles.py");
   if (fs.existsSync(exportScript)) {
-    const pyBin =
-      process.env.PYTHON_BIN ||
-      (fs.existsSync("/home/bingtao/opt/py312/bin/python3")
-        ? "/home/bingtao/opt/py312/bin/python3"
-        : "python3");
+    const pyBin = process.env.PYTHON || process.env.PYTHON_BIN || "python3";
     execFileSync(pyBin, [exportScript, "--out", offlineDir], {
       cwd: monorepoRoot,
       stdio: "inherit",
