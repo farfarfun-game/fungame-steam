@@ -44,9 +44,40 @@ jobs:
           node-version: "22"
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+
+      - name: Prepare Cloud variant (${{ matrix.platform }})
+        shell: bash
+        run: |
+          rm -rf dist
+          node scripts/write-variant.mjs cloud
+
+      - name: Build Cloud Electron package (${{ matrix.platform }})
+        env:
+          FUNGAME_SHELL_VARIANT: cloud
+          CSC_LINK: ${{ secrets.STEAM_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.STEAM_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: ${{ matrix.cmd }}
+
+      - name: Archive Cloud package & clean dist (${{ matrix.platform }})
+        shell: bash
+        run: |
+          mkdir -p release-zips
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${{ matrix.archive_ext }}" = "zip" ]; then
+            pwsh -NoProfile -Command "Compress-Archive -Path dist/* -DestinationPath 'release-zips/fungame-steam-cloud-${{ matrix.platform }}-${TAG}.zip' -Force"
+          else
+            tar -czf "release-zips/fungame-steam-cloud-${{ matrix.platform }}-${TAG}.tar.gz" -C dist .
+          fi
+          rm -rf dist
+          ls -lh release-zips/
+
       - name: Download compiled web-dist + Rust/Wasm core + 20-level Steam offline pack
         shell: bash
         run: |
+          rm -rf web-dist
           mkdir -p web-dist
           if curl -fsSL https://github.com/farfarfun-game/fungame-core-releases/releases/latest/download/fungame-web-dist.tar.gz \
             -o web-dist.tar.gz; then
@@ -54,7 +85,7 @@ jobs:
             rm -f web-dist.tar.gz
           else
             echo "::warning::fungame-web-dist.tar.gz unavailable; creating fallback placeholder"
-            echo "<!doctype html><html><body><h1>FunGame Steam Shell</h1></body></html>" > web-dist/index.html
+            echo "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><h1>FunGame Steam Shell</h1></body></html>" > web-dist/index.html
           fi
           if [ ! -f web-dist/wasm/fungame_core.wasm ]; then
             mkdir -p web-dist/wasm
@@ -62,25 +93,65 @@ jobs:
               -o web-dist/wasm/fungame_core.wasm
           fi
           ls -lh web-dist/ web-dist/wasm/ web-dist/offline/ || true
-      - name: Build Electron package (${{ matrix.platform }})
+
+      - name: Prepare Bundled variant (${{ matrix.platform }})
+        shell: bash
+        run: |
+          rm -rf dist
+          node scripts/write-variant.mjs bundled
+
+      - name: Build Bundled Electron package (${{ matrix.platform }})
         env:
+          FUNGAME_SHELL_VARIANT: bundled
           CSC_LINK: ${{ secrets.STEAM_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.STEAM_CSC_KEY_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: ${{ matrix.cmd }}
-      - name: Archive package (${{ matrix.platform }})
+
+      - name: Archive Bundled package & clean dist (${{ matrix.platform }})
         shell: bash
         run: |
           mkdir -p release-zips
           TAG="${GITHUB_REF_NAME}"
           if [ "${{ matrix.archive_ext }}" = "zip" ]; then
-            pwsh -NoProfile -Command "Compress-Archive -Path dist/* -DestinationPath 'release-zips/fungame-steam-${{ matrix.platform }}-${TAG}.zip' -Force"
+            pwsh -NoProfile -Command "Compress-Archive -Path dist/* -DestinationPath 'release-zips/fungame-steam-bundled-${{ matrix.platform }}-${TAG}.zip' -Force"
           else
-            tar -czf "release-zips/fungame-steam-${{ matrix.platform }}-${TAG}.tar.gz" -C dist .
+            tar -czf "release-zips/fungame-steam-bundled-${{ matrix.platform }}-${TAG}.tar.gz" -C dist .
           fi
+          rm -rf dist
           ls -lh release-zips/
+
+      - name: Prepare Offline variant (${{ matrix.platform }})
+        shell: bash
+        run: |
+          rm -rf dist
+          node scripts/write-variant.mjs offline
+
+      - name: Build Offline Electron package (${{ matrix.platform }})
+        env:
+          FUNGAME_SHELL_VARIANT: offline
+          CSC_LINK: ${{ secrets.STEAM_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.STEAM_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: ${{ matrix.cmd }}
+
+      - name: Archive Offline package & clean temp files (${{ matrix.platform }})
+        shell: bash
+        run: |
+          mkdir -p release-zips
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${{ matrix.archive_ext }}" = "zip" ]; then
+            pwsh -NoProfile -Command "Compress-Archive -Path dist/* -DestinationPath 'release-zips/fungame-steam-offline-${{ matrix.platform }}-${TAG}.zip' -Force"
+          else
+            tar -czf "release-zips/fungame-steam-offline-${{ matrix.platform }}-${TAG}.tar.gz" -C dist .
+          fi
+          rm -rf dist shell-variant.json
+          ls -lh release-zips/
+
       - uses: actions/upload-artifact@v4
         with:
           name: steam-${{ matrix.platform }}
@@ -102,12 +173,19 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           REPO="${GITHUB_REPOSITORY}"
-          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          (cd release-assets && rm -f SHA256SUMS.txt && sha256sum fungame-steam-* > SHA256SUMS.txt)
+          NOTES="$(printf '%s\n' \
+            "FunGame Steam Electron packages (${TAG}) for Windows (zip) / macOS / Linux." \
+            "" \
+            'Three variants are shipped per platform (9 archives total):' \
+            '- **Cloud (`fungame-steam-cloud-*`, UI 云端 + API 云端)**: Thin Electron shell with zero bundled `web-dist/`, loading `https://fungame.farfarfun.com/` directly for instant web updates.' \
+            '- **Bundled (`fungame-steam-bundled-*`, UI 打包 + API 云端)**: Bundles compiled `web-dist/` + Rust/Wasm core + 20-level Steam offline pack inside the app, serves static UI/Wasm instantaneously via Electron custom protocol on the real cloud origin, and forwards `/api/*` + Casdoor OIDC natively with full cookie support. Launch with `--offline` or `FUNGAME_STEAM_START_MODE=offline` to open `/offline` directly.' \
+            '- **Offline (`fungame-steam-offline-*`, 完全离线版)**: Self-contained offline edition (`FunGame Offline`) bundling `web-dist/` + Rust/Wasm core + full offline activity pack with zero cloud API traffic (`503` on `/api/*` and cross-origin requests), injects `window.__FUNGAME_OFFLINE__ = true`, and launches straight into `/offline`.')"
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --repo "$REPO" --clobber
           else
             gh release create "$TAG" release-assets/* \
               --repo "$REPO" \
               --title "$TAG" \
-              --notes "FunGame Steam Electron packages (${TAG}) for Windows (zip) / macOS / Linux. Bundles full offline 20-level Steam Showcase + Rust/Wasm core."
+              --notes "$NOTES"
           fi

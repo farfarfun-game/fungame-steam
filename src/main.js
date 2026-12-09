@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, shell, dialog, ipcMain } from "electron";
+import { app, BrowserWindow, shell, dialog, ipcMain, session } from "electron";
 import { loadServerConfig } from "./config.js";
-import { startLocalBundleServer } from "./localServer.js";
+import { createBundledProtocolHandler, readPackagedVariant, resolveShellMode } from "./bundledProtocol.js";
 import { installNavigationGuards } from "./navigation.js";
 import { initSteamRuntime } from "./steam.js";
 
@@ -28,19 +28,11 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   let win = null;
-  let localServer = null;
 
   app.on("second-instance", () => {
     if (win) {
       if (win.isMinimized()) win.restore();
       win.focus();
-    }
-  });
-
-  app.on("before-quit", () => {
-    if (localServer) {
-      void localServer.close();
-      localServer = null;
     }
   });
 
@@ -58,10 +50,37 @@ if (!app.requestSingleInstanceLock()) {
       openExternal: (u) => shell.openExternal(u),
     });
 
+    const hasBundledIndex = fs.existsSync(path.join(BUNDLED_WEB_DIST, "index.html"));
+    const hasOfflineBundle = fs.existsSync(path.join(BUNDLED_WEB_DIST, "offline", "steam-experience.json"));
+    const cliVariant = process.argv.includes("--cloud")
+      ? "cloud"
+      : process.argv.includes("--bundled")
+        ? "bundled"
+        : null;
+    const packagedVariant = readPackagedVariant([
+      path.join(process.resourcesPath || "", "shell-variant.json"),
+      path.join(app.getAppPath(), "shell-variant.json"),
+      path.resolve(__dirname, "../shell-variant.json"),
+      path.join(BUNDLED_WEB_DIST, ".shell-variant"),
+    ]);
+    const shellVariant = resolveShellMode({
+      envVariant: cliVariant || process.env.FUNGAME_SHELL_VARIANT,
+      packagedVariant,
+      hasBundledWeb: hasBundledIndex,
+    });
+    const offlineOnly = shellVariant === "offline";
+    const startOffline =
+      offlineOnly ||
+      (shellVariant === "bundled" &&
+        (String(process.env.FUNGAME_STEAM_START_MODE || "").trim().toLowerCase() === "offline" ||
+          process.argv.includes("--offline")));
+
     ipcMain.on("steam:info-sync", (event) => {
       event.returnValue = {
         isSteamRuntime: steamRuntime.isSteamRuntime,
         appId: steamRuntime.appId,
+        shellVariant,
+        offlineOnly,
       };
     });
     ipcMain.handle("steam:auth-ticket", (_e, identity) => steamRuntime.getAuthTicket(identity));
@@ -70,23 +89,31 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle("steam:achievement", (_e, name) => steamRuntime.activateAchievement(name));
 
     let loadUrl = cfg.url;
-    let allowedOrigin = cfg.origin;
-    const hasBundledIndex = fs.existsSync(path.join(BUNDLED_WEB_DIST, "index.html"));
-    const hasOfflineBundle = fs.existsSync(path.join(BUNDLED_WEB_DIST, "offline", "steam-experience.json"));
-    if (hasBundledIndex) {
-      // Steam / standalone package mode: serve bundled web code locally and proxy `/api` to `fungame-api`.
-      const apiBaseUrl = `${cfg.origin}/api`;
-      localServer = await startLocalBundleServer({ distDir: BUNDLED_WEB_DIST, apiBaseUrl });
-      // Default to zero-latency offline Steam Showcase on launch so Steam review & offline play work out of the box;
-      // players can switch to online account sync anytime inside the app (or set FUNGAME_STEAM_START_MODE=online).
-      const startOnline = process.env.FUNGAME_STEAM_START_MODE === "online" || process.argv.includes("--online");
-      loadUrl = hasOfflineBundle && !startOnline ? `${localServer.url}offline` : localServer.url;
-      allowedOrigin = localServer.origin;
+    const allowedOrigin = cfg.origin;
+    if (shellVariant === "bundled" || shellVariant === "offline") {
+      // Bundled / Offline mode: intercept same-origin static UI/Wasm/offline files on the real origin.
+      // In `bundled` mode, `/api/*`, mutations, and cross-origin requests forward natively via session.fetch.
+      // In `offline` mode (`offlineOnly: true`), all cloud API/cross-origin requests return 503 with zero network traffic.
+      const proto = new URL(cfg.origin).protocol.slice(0, -1);
+      session.defaultSession.protocol.handle(
+        proto,
+        createBundledProtocolHandler({
+          distDir: BUNDLED_WEB_DIST,
+          targetOrigin: cfg.origin,
+          upstreamFetch: (req) => session.defaultSession.fetch(req, { bypassCustomProtocolHandlers: true }),
+          offlineOnly,
+        }),
+      );
+      if (offlineOnly) {
+        loadUrl = `${cfg.origin}/offline`;
+      } else {
+        loadUrl = startOffline && hasOfflineBundle ? `${cfg.origin}/offline` : cfg.url;
+      }
     }
 
     const onSteamDeck = isSteamDeckEnvironment();
     win = new BrowserWindow({
-      title: "FunGame",
+      title: offlineOnly ? "FunGame Offline" : "FunGame",
       width: 1280,
       height: 800,
       minWidth: 960,

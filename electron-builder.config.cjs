@@ -6,11 +6,36 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const hasIdentity = Boolean(process.env.CSC_LINK || process.env.CSC_NAME);
+const rawVariant = String(process.env.FUNGAME_SHELL_VARIANT || "").trim().toLowerCase();
 const hasBundledWeb = fs.existsSync(path.join(__dirname, "web-dist", "index.html"));
+const variant =
+  rawVariant === "cloud" || rawVariant === "bundled" || rawVariant === "offline"
+    ? rawVariant
+    : hasBundledWeb
+      ? "bundled"
+      : "cloud";
+const includeBundledWeb = variant === "bundled" || variant === "offline";
+
+const VARIANT_META = {
+  cloud: {
+    appId: "com.farfarfun.fungame",
+    productName: "FunGame",
+  },
+  bundled: {
+    appId: "com.farfarfun.fungame.bundled",
+    productName: "FunGame",
+  },
+  offline: {
+    appId: "com.farfarfun.fungame.offline",
+    productName: "FunGame Offline",
+  },
+};
+
+const { appId, productName } = VARIANT_META[variant];
 
 module.exports = {
-  appId: "com.farfarfun.fungame",
-  productName: "FunGame",
+  appId,
+  productName,
   directories: {
     buildResources: "build",
   },
@@ -18,7 +43,7 @@ module.exports = {
     "src/**",
     "build/icon.png",
     "package.json",
-    ...(hasBundledWeb ? ["web-dist/**"] : []),
+    ...(includeBundledWeb ? ["web-dist/**", "shell-variant.json"] : []),
   ],
   mac: {
     icon: "build/icon.icns",
