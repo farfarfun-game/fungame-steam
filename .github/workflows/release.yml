@@ -18,6 +18,13 @@ jobs:
         with:
           node-version: "22"
       - run: npm test
+      - name: Prepare draft for platform uploads
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$GITHUB_REF_NAME" --notes ""
 
   package:
     needs: test
@@ -154,7 +161,15 @@ jobs:
           rm -rf dist shell-variant.json
           ls -lh release-zips/
 
+      - name: Upload platform archives
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" release-zips/* --clobber
+
       - uses: actions/upload-artifact@v4
+        if: "!startsWith(github.ref, 'refs/tags/v')"
         with:
           name: steam-${{ matrix.platform }}
           path: release-zips/
@@ -165,18 +180,15 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: steam-*
-          path: release-assets
-          merge-multiple: true
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${GITHUB_REF_NAME}"
           REPO="${GITHUB_REPOSITORY}"
-          (cd release-assets && rm -f SHA256SUMS.txt && sha256sum fungame-steam-* > SHA256SUMS.txt)
+          gh release view "$TAG" --repo "$REPO" --json assets \
+            --jq '.assets[] | select(.name | startswith("fungame-steam-")) | select(.digest | startswith("sha256:")) | [.digest[7:], .name] | join("  ")' > SHA256SUMS.txt
+          test "$(wc -l < SHA256SUMS.txt)" -eq 9
           NOTES="$(printf '%s\n' \
             "FunGame Steam Electron packages (${TAG}) for Windows (zip) / macOS / Linux." \
             "" \
@@ -184,19 +196,5 @@ jobs:
             '- **Cloud (`fungame-steam-cloud-*`, UI 云端 + API 云端)**: Thin Electron shell with zero bundled `web-dist/`, loading `https://fungame.farfarfun.com/` directly for instant web updates.' \
             '- **Bundled (`fungame-steam-bundled-*`, UI 打包 + API 云端)**: Bundles compiled `web-dist/` + Rust/Wasm core + 20-level Steam offline pack inside the app, serves static UI/Wasm instantaneously via Electron custom protocol on the real cloud origin, and forwards `/api/*` + Casdoor OIDC natively with full cookie support. Launch with `--offline` or `FUNGAME_STEAM_START_MODE=offline` to open `/offline` directly.' \
             '- **Offline (`fungame-steam-offline-*`, 完全离线版)**: Self-contained offline edition (`FunGame Offline`) bundling `web-dist/` + Rust/Wasm core + full offline activity pack with zero cloud API traffic (`503` on `/api/*` and cross-origin requests), injects `window.__FUNGAME_OFFLINE__ = true`, and launches straight into `/offline`.')"
-          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --repo "$REPO" --clobber
-          else
-            gh release create "$TAG" release-assets/* \
-              --repo "$REPO" \
-              --title "$TAG" \
-              --notes "$NOTES"
-          fi
-      - name: Cleanup intermediate workflow artifacts
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for id in $(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --jq '.artifacts[].id'); do
-            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}" || true
-          done
+          gh release upload "$TAG" SHA256SUMS.txt --repo "$REPO" --clobber
+          gh release edit "$TAG" --repo "$REPO" --notes "$NOTES" --draft=false
