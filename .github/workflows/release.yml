@@ -43,8 +43,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Prepare Cloud variant (${{ matrix.platform }})
         shell: bash
@@ -80,18 +81,18 @@ jobs:
         run: |
           rm -rf web-dist
           mkdir -p web-dist
-          if curl -fsSL https://github.com/farfarfun-game/fungame-core-releases/releases/latest/download/fungame-web-dist.tar.gz \
-            -o web-dist.tar.gz; then
-            tar -xzf web-dist.tar.gz -C web-dist
-            rm -f web-dist.tar.gz
+          if [[ "${GITHUB_REF_NAME}" == v* ]]; then
+            BASE_URL="https://github.com/farfarfun-game/fungame-core-releases/releases/download/${GITHUB_REF_NAME}"
           else
-            echo "::warning::fungame-web-dist.tar.gz unavailable; creating fallback placeholder"
-            echo "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><h1>FunGame Steam Shell</h1></body></html>" > web-dist/index.html
+            BASE_URL="https://github.com/farfarfun-game/fungame-core-releases/releases/latest/download"
           fi
+          curl -fsSL "${BASE_URL}/fungame-web-dist.tar.gz" -o web-dist.tar.gz
+          tar -xzf web-dist.tar.gz -C web-dist
+          rm -f web-dist.tar.gz
+          test -f web-dist/index.html
           if [ ! -f web-dist/wasm/fungame_core.wasm ]; then
             mkdir -p web-dist/wasm
-            curl -fsSL https://github.com/farfarfun-game/fungame-core-releases/releases/latest/download/fungame_core.wasm \
-              -o web-dist/wasm/fungame_core.wasm
+            curl -fsSL "${BASE_URL}/fungame_core.wasm" -o web-dist/wasm/fungame_core.wasm
           fi
           ls -lh web-dist/ web-dist/wasm/ web-dist/offline/ || true
 
